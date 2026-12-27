@@ -179,6 +179,7 @@ static err_t wireguardif_output_to_peer(struct netif *netif, struct pbuf *q, con
 				if (result == ERR_OK) {
 					now = wireguard_sys_now();
 					peer->last_tx = now;
+					peer->unanswered = false;
 					keypair->last_tx = now;
 				}
 
@@ -340,6 +341,10 @@ static void wireguardif_process_data_message(struct wireguard_device *device, st
 						iphdr = (struct ip_hdr *)pbuf->payload;
 						// Check for packet replay / dupes
 						if (wireguard_check_replay(keypair, nonce)) {
+							if (!peer->unanswered) {
+								peer->unanswered = true;
+								peer->unanswered_rx = now;
+							}
 
 							// 4b. Otherwise, WireGuard checks to see if the source IP address of the plaintext inner-packet routes correspondingly in the cryptokey routing table
 							// Also check packet length!
@@ -877,11 +882,12 @@ static bool should_send_initiation(struct wireguard_peer *peer) {
 
 static bool should_send_keepalive(struct wireguard_peer *peer) {
 	bool result = false;
-	if (peer->keepalive_interval > 0) {
-		if ((peer->curr_keypair.valid) || (peer->prev_keypair.valid)) {
-			if (wireguard_expired(peer->last_tx, peer->keepalive_interval)) {
-				result = true;
-			}
+	if ((peer->curr_keypair.valid) || (peer->prev_keypair.valid)) {
+		if ((peer->keepalive_interval > 0) && wireguard_expired(peer->last_tx, peer->keepalive_interval)) {
+			result = true;
+		} else if (peer->unanswered && wireguard_expired(peer->unanswered_rx, KEEPALIVE_TIMEOUT)) {
+			// 6.5 Passive Keepalive: without it the peer takes the session for dead and starts a new handshake
+			result = true;
 		}
 	}
 	return result;
