@@ -109,7 +109,12 @@ static err_t wireguardif_peer_output(struct netif *netif, struct pbuf *q, struct
 	struct wireguard_device *device = (struct wireguard_device *)netif->state;
 	// Send to last know port, not the connect port
 	//TODO: Support DSCP and ECN - lwip requires this set on PCB globally, not per packet
-	return wireguardif_device_output(device, q, &peer->ip, peer->port);
+	err_t result = wireguardif_device_output(device, q, &peer->ip, peer->port);
+	if (result == ERR_OK) {
+		// Handshakes count as an answer too
+		peer->unanswered = false;
+	}
+	return result;
 }
 
 static err_t wireguardif_output_to_peer(struct netif *netif, struct pbuf *q, const ip_addr_t *ipaddr, struct wireguard_peer *peer) {
@@ -182,7 +187,6 @@ static err_t wireguardif_output_to_peer(struct netif *netif, struct pbuf *q, con
 				if (result == ERR_OK) {
 					now = wireguard_sys_now();
 					peer->last_tx = now;
-					peer->unanswered = false;
 					keypair->last_tx = now;
 				}
 
